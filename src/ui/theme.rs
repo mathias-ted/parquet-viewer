@@ -37,16 +37,20 @@ fn fonts() -> FontDefinitions {
     f
 }
 
-/// Fonts already installed on the machine that cover scripts DM Sans has no
-/// glyphs for: Chinese, Japanese and Korean. They are read from disk at
-/// start-up and appended after the bundled font, so they are only used for the
-/// characters DM Sans cannot draw. The program keeps its size, and a machine
-/// without these fonts still runs: those characters show as boxes.
+/// Fonts already installed on the machine that cover characters DM Sans has no
+/// glyphs for: Vietnamese and the rest of Latin Extended, then Chinese,
+/// Japanese and Korean. They are read from disk at start-up and appended after
+/// the bundled font, so they are only used for the characters DM Sans cannot
+/// draw. The program keeps its size, and a machine without these fonts still
+/// runs: those characters show as boxes.
 ///
-/// Chinese and Japanese share the ideographs, so the first font found covers
-/// both; Korean needs its own, because the others have no Hangul. Each file is
-/// a `.ttc` collection whose first face is the regular weight.
+/// The order matters: each family tries its fonts in turn, so Latin Extended
+/// letters are looked for in Segoe UI before the CJK font, which does not have
+/// them. Chinese and Japanese share the ideographs, so the first CJK font found
+/// covers both; Korean needs its own, because the others have no Hangul. Each
+/// `.ttc` is a collection whose first face is the regular weight.
 fn system_fallbacks(f: &mut FontDefinitions) {
+    const LATIN_EXTENDED: &str = r"C:\Windows\Fonts\segoeui.ttf"; // Vietnamese: ế, ệ, ấ
     const CJK: &[&str] = &[
         r"C:\Windows\Fonts\msyh.ttc",     // Microsoft YaHei (Chinese, also has kana)
         r"C:\Windows\Fonts\simsun.ttc",   // SimSun
@@ -56,6 +60,7 @@ fn system_fallbacks(f: &mut FontDefinitions) {
     const KOREAN: &str = r"C:\Windows\Fonts\malgun.ttf"; // Malgun Gothic
 
     let mut paths: Vec<&str> = Vec::new();
+    if std::path::Path::new(LATIN_EXTENDED).exists() { paths.push(LATIN_EXTENDED); }
     for &p in CJK {
         if std::path::Path::new(p).exists() { paths.push(p); break; }
     }

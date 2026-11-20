@@ -22,11 +22,11 @@ Each entry says what it touches and why it matters.
       panel). Touch `src/ui/app.rs`.
 - [ ] **Copy from the table.** No clipboard support. A selected cell should copy with Ctrl+C, with the
       column name available too. `src/ui/app.rs`, table widget in `src/ui/widgets.rs`.
-- [ ] **Vietnamese and other Latin Extended letters.** In the i18n test `ế`, `ệ` and `ấ` showed as boxes:
-      DM Sans does not carry them and neither does the CJK font used as the fallback. Adding
-      `C:\Windows\Fonts\segoeui.ttf` (960 KB, read from disk like the others) to the front of the system
-      fallbacks fixes it. Arabic, Hebrew and Thai stay boxes: they need their own fonts and the text
-      engine does no shaping or right-to-left order, so a font alone would not make them correct.
+- [x] **Vietnamese and other Latin Extended letters.** In the i18n test `ế`, `ệ` and `ấ` showed as boxes:
+      DM Sans does not carry them and neither does the CJK font used as the fallback. `segoeui.ttf`
+      (960 KB) is now the first system fallback, read from disk like the others. Written for 0.1.4;
+      verify it in the 0.1.4 build. Arabic, Hebrew and Thai stay boxes: they need their own fonts and the
+      text engine does no shaping or right-to-left order, so a font alone would not make them correct.
 
 ## 0.2.0
 
