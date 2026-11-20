@@ -16,6 +16,7 @@ One native program that runs locally and needs no installer and no runtime.
 - **Optional indexes.** A trigram text index and an exact-value index, built once and reused. Exact lookups on an indexed column take milliseconds.
 - **Sorting.** Sort any column by its heading. After a search it sorts the search results, and it stops early using the file's own statistics when it can.
 - **Table view.** Each column heading shows the column type. **Columns** hides columns from the table; hidden columns are still searched and exported.
+- **Any language.** Text is UTF-8 from the file to the screen. Chinese, Japanese and Korean are drawn with the fonts Windows already has, so they display without making the download bigger. Arabic, Hebrew and Thai display as unjoined letters, because the text engine does no shaping.
 - **Schema window.** Columns with their types, compression, encodings and value ranges, plus file and row-group sizes.
 - **SQL.** Query the open file or folder as a table named `data` (DataFusion). Memory use is capped, so a heavy query fails with a message instead of crashing the program.
 - **Double-click to open (Windows).** The **Default app...** button adds the program to the Open with list for `.parquet` and `.pq` files and opens the Windows settings where it can be chosen as the default.

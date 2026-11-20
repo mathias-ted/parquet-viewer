@@ -33,7 +33,44 @@ fn fonts() -> FontDefinitions {
     for (name, key) in [("medium", "dmsans-medium"), ("bold", "dmsans-bold")] {
         f.families.insert(FontFamily::Name(name.into()), vec![key.into(), "dmsans-regular".into()]);
     }
+    system_fallbacks(&mut f);
     f
+}
+
+/// Fonts already installed on the machine that cover scripts DM Sans has no
+/// glyphs for: Chinese, Japanese and Korean. They are read from disk at
+/// start-up and appended after the bundled font, so they are only used for the
+/// characters DM Sans cannot draw. The program keeps its size, and a machine
+/// without these fonts still runs: those characters show as boxes.
+///
+/// Chinese and Japanese share the ideographs, so the first font found covers
+/// both; Korean needs its own, because the others have no Hangul. Each file is
+/// a `.ttc` collection whose first face is the regular weight.
+fn system_fallbacks(f: &mut FontDefinitions) {
+    const CJK: &[&str] = &[
+        r"C:\Windows\Fonts\msyh.ttc",     // Microsoft YaHei (Chinese, also has kana)
+        r"C:\Windows\Fonts\simsun.ttc",   // SimSun
+        r"C:\Windows\Fonts\YuGothM.ttc",  // Yu Gothic (Japanese)
+        r"C:\Windows\Fonts\msgothic.ttc", // MS Gothic
+    ];
+    const KOREAN: &str = r"C:\Windows\Fonts\malgun.ttf"; // Malgun Gothic
+
+    let mut paths: Vec<&str> = Vec::new();
+    for &p in CJK {
+        if std::path::Path::new(p).exists() { paths.push(p); break; }
+    }
+    if std::path::Path::new(KOREAN).exists() { paths.push(KOREAN); }
+
+    for (i, &path) in paths.iter().enumerate() {
+        let Ok(bytes) = std::fs::read(path) else { continue }; // unreadable: skip, do not fail the start-up
+        let name = format!("system-cjk-{i}");
+        let mut data = FontData::from_owned(bytes);
+        data.index = 0;
+        f.font_data.insert(name.clone(), data);
+        for family in [FontFamily::Proportional, FontFamily::Monospace, medium(), bold()] {
+            f.families.entry(family).or_default().push(name.clone());
+        }
+    }
 }
 
 pub(crate) fn apply(ctx: &egui::Context) {
