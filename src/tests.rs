@@ -77,6 +77,19 @@ fn escape_like_chars() {
 }
 
 #[test]
+fn csv_and_json_escape_values() {
+    let names = vec!["a".to_string(), "b".to_string()];
+    let row = vec!["x,y".to_string(), "say \"hi\"".to_string()];
+    assert_eq!(format_row(ExportFmt::Csv, &names, &row), "\"x,y\",\"say \"\"hi\"\"\"");
+    let plain = vec!["1".to_string(), "2".to_string()];
+    assert_eq!(format_row(ExportFmt::Csv, &names, &plain), "1,2");
+    let j = vec!["a\"b".to_string(), "x\ny".to_string()];
+    assert_eq!(format_row(ExportFmt::Json, &names, &j), r#"{"a":"a\"b","b":"x\ny"}"#);
+    let t = vec!["a\nb".to_string(), "c".to_string()];
+    assert_eq!(format_row(ExportFmt::Txt, &names, &t), "a b:c"); // newline becomes a space
+}
+
+#[test]
 fn txt_quotes_values_with_colons_only_when_several_columns() {
     let names = vec!["name".to_string(), "link".to_string()];
     let row = vec!["a.com".to_string(), "https://x.com/p".to_string()];
