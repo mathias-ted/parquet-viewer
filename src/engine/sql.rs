@@ -67,7 +67,7 @@ async fn query(path: PathBuf, sql: String) -> Result<SqlResult, String> {
 
 /// Runs the query again and streams EVERY result row to a file: no row limit, memory stays bounded.
 /// `cols` = indices of the result columns to write. On error or cancel the partial file is deleted.
-pub(crate) fn export_sql_stream(path: PathBuf, sql: String, out: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job) -> Result<usize, String> {
+pub(crate) fn export_sql_stream(path: PathBuf, sql: String, out: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job, bom: bool) -> Result<usize, String> {
     use datafusion::arrow::util::display::{ArrayFormatter as Fmt, FormatOptions as FOpts};
     use futures::StreamExt;
     let r: Result<usize, String> = runtime()?.block_on(async {
@@ -76,7 +76,7 @@ pub(crate) fn export_sql_stream(path: PathBuf, sql: String, out: &std::path::Pat
         let all: Vec<String> = df.schema().fields().iter().map(|f| f.name().clone()).collect();
         let names: Vec<String> = cols.iter().filter_map(|&i| all.get(i).cloned()).collect();
         let file = File::create(out).map_err(|e| e.to_string())?;
-        let mut sink = Sink::new(BufWriter::with_capacity(1 << 20, file), fmt, &names).map_err(|e| e.to_string())?;
+        let mut sink = Sink::new(BufWriter::with_capacity(1 << 20, file), fmt, &names, bom).map_err(|e| e.to_string())?;
         let mut stream = df.execute_stream().await.map_err(|e| e.to_string())?;
         let fo = FOpts::default().with_null("");
         let mut n = 0usize;

@@ -52,7 +52,7 @@ Other systems: build from source (see below). Only Windows has been tested.
 parquet-viewer [file-or-folder]
 ```
 
-A file or folder can also be opened with the **Open...** and **Open folder...** buttons, or dropped onto the window.
+A file or folder can also be opened with the **Open...** and **Open folder...** buttons (Ctrl+O and Ctrl+Shift+O), or dropped onto the window.
 
 ### Opening a folder
 
@@ -63,7 +63,7 @@ If one differs, the folder is not opened and the message names the file. Values 
 
 ### Searching
 
-Pick a column, or leave **All columns**, choose **Contains** or **Equals**, then type and press Enter or **Search**. The search stays on screen as a chip; the **x** on the chip clears it.
+Pick a column, or leave **All columns**, choose **Contains** or **Equals**, then type and press Enter or **Search**. Ctrl+F focuses the search box. The search stays on screen as a chip; the **x** on the chip clears it.
 
 | Input | Matches |
 |---|---|
@@ -75,6 +75,10 @@ Pick a column, or leave **All columns**, choose **Contains** or **Equals**, then
 
 Click a column heading, and again to reverse. After a search, the search results are sorted.
 With no search, the table shows the first 1,000 rows in sorted order, not the whole file.
+
+### Copying cells
+
+Click a cell to select it, then Ctrl+C copies its value or Ctrl+Shift+C copies `column: value`. Right-click a cell for both choices. This works in the file table and in SQL results.
 
 ### SQL
 
@@ -95,9 +99,11 @@ Choose a format and the columns to include. With a search, sort or SQL result on
 
 | Format | Notes |
 |---|---|
-| CSV | comma-separated, quoted where needed |
+| CSV | comma-separated, quoted where needed. A UTF-8 byte-order mark is written by default so Excel reads non-ASCII text correctly; uncheck **UTF-8 BOM for Excel** for tools that do not expect one |
 | TXT | colon-separated. With more than one column, a value that contains a colon is quoted |
 | JSON | a list of records, all values as text |
+
+Ctrl+E opens the Export window; Escape closes whichever panel is open.
 
 ### Indexes
 

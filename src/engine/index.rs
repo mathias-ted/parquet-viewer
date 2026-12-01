@@ -14,8 +14,38 @@ pub(crate) fn hs(t: u32) -> [usize; 2] { [(t.wrapping_mul(0x9E3779B1) >> 14) as 
 
 pub(crate) fn add_tris(bits: &mut [u8], v: &[u8]) { for w in v.windows(3) { for h in hs(tri(w)) { bits[h >> 3] |= 1 << (h & 7); } } }
 
-/// False only if some query trigram is definitely absent (no false negatives). Query must be ASCII.
+/// False only if some query trigram is definitely absent (no false negatives).
+/// `q` must come from `query_key`: bytes that cannot change under ILIKE's case folding.
 pub(crate) fn may_contain(bits: &[u8], q: &[u8]) -> bool { q.windows(3).all(|w| hs(tri(w)).iter().all(|&h| bits[h >> 3] & (1 << (h & 7)) != 0)) }
+
+/// A character whose case never changes under Unicode case folding: its UTF-8 bytes are stable in a match.
+fn caseless(c: char) -> bool {
+    c.to_lowercase().eq(std::iter::once(c)) && c.to_uppercase().eq(std::iter::once(c))
+}
+
+/// Bytes of the query that are safe to look up in the ASCII-case-folded trigram index.
+///
+/// The index stores raw UTF-8 bytes with ASCII letters folded to lowercase. ASCII letters fold the
+/// same way in ILIKE; non-ASCII characters with no case variants (Chinese, digits, punctuation) also
+/// keep their bytes. Characters that do have case variants break a run, because ILIKE can match a
+/// different byte sequence for them (e.g. `Ế` matches `ế`) and a trigram spanning one could wrongly
+/// rule out a row group. The longest stable run is enough to keep the filter useful for mixed text.
+pub(crate) fn query_key(q: &str) -> Vec<u8> {
+    let mut best: Vec<u8> = vec![];
+    let mut run: Vec<u8> = vec![];
+    let mut buf = [0u8; 4];
+    for c in q.chars() {
+        if c.is_ascii() {
+            run.push(c.to_ascii_lowercase() as u8);
+        } else if caseless(c) {
+            run.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        } else {
+            if run.len() > best.len() { best = std::mem::take(&mut run); } else { run.clear(); }
+        }
+    }
+    if run.len() > best.len() { best = run; }
+    best
+}
 
 pub(crate) fn add_col(bits: &mut [u8], col: &ArrayRef) {
     let sa = match col.as_dictionary_opt::<Int32Type>() { Some(d) => d.values().as_string_opt::<i32>(), None => col.as_string_opt::<i32>() };

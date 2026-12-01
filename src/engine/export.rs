@@ -143,7 +143,9 @@ fn push_array_row(fmt: ExportFmt, keys: &[String], f: &[ArrayFormatter], i: usiz
 
 pub(crate) struct Sink<W: Write> { w: W, fmt: ExportFmt, first: bool }
 impl<W: Write> Sink<W> {
-    pub(crate) fn new(mut w: W, fmt: ExportFmt, names: &[String]) -> std::io::Result<Self> {
+    /// `bom` adds the UTF-8 byte-order mark Excel needs to read non-ASCII text correctly.
+    pub(crate) fn new(mut w: W, fmt: ExportFmt, names: &[String], bom: bool) -> std::io::Result<Self> {
+        if bom && fmt == ExportFmt::Csv { w.write_all(b"\xEF\xBB\xBF")?; }
         match fmt {
             ExportFmt::Json => w.write_all(b"[")?,
             _ => {
@@ -228,16 +230,16 @@ fn fetch_rows(t: &Table, g: usize, want: &HashSet<u64>, fmt: ExportFmt, cols: &[
 /// Exports every row id in `ids` (no row limit). `cols` must be ascending column indices.
 /// Progress counts row groups as each one finishes; Cancel is honoured inside every phase.
 /// On any failure or cancel, the partly written file is deleted.
-pub(crate) fn export_ids(t: &Table, ids: &[u64], path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job) -> Res<usize> {
-    let r = export_ids_inner(t, ids, path, fmt, cols, job);
+pub(crate) fn export_ids(t: &Table, ids: &[u64], path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job, bom: bool) -> Res<usize> {
+    let r = export_ids_inner(t, ids, path, fmt, cols, job, bom);
     if r.is_err() { let _ = std::fs::remove_file(path); } // the writer is dropped by now, so the file can be removed
     r
 }
 
-fn export_ids_inner(t: &Table, ids: &[u64], path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job) -> Res<usize> {
+fn export_ids_inner(t: &Table, ids: &[u64], path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job, bom: bool) -> Res<usize> {
     let names: Vec<String> = cols.iter().map(|&i| t.names[i].clone()).collect();
     let keys = if fmt == ExportFmt::Json { json_keys(&names) } else { vec![] };
-    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names)?;
+    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names, bom)?;
     let mut n = 0usize;
     if ids.windows(2).all(|w| w[0] <= w[1]) {
         // file order (search results): stream a few row groups at a time, memory stays bounded
@@ -282,16 +284,16 @@ fn export_ids_inner(t: &Table, ids: &[u64], path: &std::path::Path, fmt: ExportF
 /// Exports every row of the open file or folder (no search needed). Rows are streamed batch by batch,
 /// so memory stays bounded however large the data is. Progress counts row groups; Cancel is honoured
 /// between batches. On any failure or cancel, the partly written file is deleted.
-pub(crate) fn export_all(t: &Table, path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job) -> Res<usize> {
-    let r = export_all_inner(t, path, fmt, cols, job);
+pub(crate) fn export_all(t: &Table, path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job, bom: bool) -> Res<usize> {
+    let r = export_all_inner(t, path, fmt, cols, job, bom);
     if r.is_err() { let _ = std::fs::remove_file(path); }
     r
 }
 
-fn export_all_inner(t: &Table, path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job) -> Res<usize> {
+fn export_all_inner(t: &Table, path: &std::path::Path, fmt: ExportFmt, cols: &[usize], job: &Job, bom: bool) -> Res<usize> {
     let names: Vec<String> = cols.iter().map(|&i| t.names[i].clone()).collect();
     let keys = if fmt == ExportFmt::Json { json_keys(&names) } else { vec![] };
-    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names)?;
+    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names, bom)?;
     let opts = FormatOptions::default().with_null("");
     let (mut line, mut cell) = (String::with_capacity(256), String::with_capacity(64));
     let mut n = 0usize;
@@ -314,9 +316,9 @@ fn export_all_inner(t: &Table, path: &std::path::Path, fmt: ExportFmt, cols: &[u
 }
 
 /// SQL results: the rows shown (at most SQL_MAX_ROWS are kept in memory).
-pub(crate) fn export_sql(r: &SqlResult, path: &std::path::Path, fmt: ExportFmt, cols: &[usize]) -> Res<usize> {
+pub(crate) fn export_sql(r: &SqlResult, path: &std::path::Path, fmt: ExportFmt, cols: &[usize], bom: bool) -> Res<usize> {
     let names: Vec<String> = cols.iter().map(|&i| r.cols[i].clone()).collect();
-    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names)?;
+    let mut s = Sink::new(BufWriter::with_capacity(1 << 20, File::create(path)?), fmt, &names, bom)?;
     let mut line = String::with_capacity(256);
     for row in &r.rows {
         let cells: Vec<String> = cols.iter().map(|&i| row.get(i).cloned().unwrap_or_default()).collect();

@@ -4,7 +4,7 @@ use crate::prelude::*;
 #[test]
 fn trigram_no_false_negatives() {
     let mut bits = vec![0u8; BYTES];
-    let vals = ["Hello World", "user123@Example.com", "caf\u{e9}-ascii-part"];
+    let vals = ["Hello World", "user123@Example.com", "caf\u{e9}-ascii-part", "中文测试", "Tiếng Việt"];
     for v in vals { add_tris(&mut bits, v.as_bytes()); }
     for v in vals {
         let l = v.to_ascii_lowercase();
@@ -27,6 +27,28 @@ fn trigram_rejects_absent() {
     let mut bits = vec![0u8; BYTES];
     add_tris(&mut bits, b"hello world");
     assert!(!may_contain(&bits, b"zzzqqq"));
+}
+
+#[test]
+fn query_key_uses_only_case_stable_bytes() {
+    assert_eq!(query_key("HELLO"), b"hello");
+    assert_eq!(query_key("中文测试"), "中文测试".as_bytes());
+    // Vietnamese letters fold to different bytes in ILIKE, so they cannot be used as trigrams.
+    assert!(query_key("ế").is_empty());
+    assert!(query_key("tiếng").len() < 3);
+    // A mixed query keeps its longest stable run.
+    assert_eq!(query_key("ế hello"), b" hello");
+}
+
+#[test]
+fn trigram_index_never_drops_a_possible_match() {
+    let mut bits = vec![0u8; BYTES];
+    add_tris(&mut bits, "Tiếng Việt, 中文测试, hello".as_bytes());
+    for q in ["中文", "测试", "tiếng", "việt", "Ế", "HELLO"] {
+        let key = query_key(q);
+        if key.len() >= 3 { assert!(may_contain(&bits, &key), "query {q} was ruled out"); }
+    }
+    assert!(!may_contain(&bits, &query_key("none of this")));
 }
 
 #[test]
@@ -100,6 +122,26 @@ fn txt_quotes_values_with_colons_only_when_several_columns() {
     assert_eq!(format_row(ExportFmt::Txt, &names[..1], &one), "https://x.com"); // single column: no separator, no quotes
     let q = vec!["say \"hi\": ok".to_string(), "z".to_string()];
     assert_eq!(format_row(ExportFmt::Txt, &names, &q), "\"say \"\"hi\"\": ok\":z");
+}
+
+#[test]
+fn csv_bom_is_optional_and_csv_only() {
+    let names = vec!["名".to_string(), "b".to_string()];
+    let mut buf = Vec::new();
+    let mut s = Sink::new(&mut buf, ExportFmt::Csv, &names, true).unwrap();
+    s.line("猫,2").unwrap();
+    s.finish().unwrap();
+    assert_eq!(String::from_utf8(buf).unwrap(), "\u{feff}名,b\n猫,2\n");
+
+    let mut plain = Vec::new();
+    let s = Sink::new(&mut plain, ExportFmt::Csv, &names, false).unwrap();
+    s.finish().unwrap();
+    assert!(!plain.starts_with(&[0xEF, 0xBB, 0xBF])); // no BOM unless asked
+
+    let mut json = Vec::new();
+    let s = Sink::new(&mut json, ExportFmt::Json, &names, true).unwrap();
+    s.finish().unwrap();
+    assert_eq!(json, b"[\n]\n"); // BOM is for CSV only
 }
 
 #[test]

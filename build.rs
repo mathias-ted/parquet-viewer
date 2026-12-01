@@ -1,12 +1,19 @@
-//! Embeds assets/icon.ico into the Windows .exe (the icon shown in Explorer and on the taskbar).
-//! If the Windows resource compiler is not available, the build continues without the file icon.
+//! Embeds assets/icon.ico into the Windows .exe and sets the details Windows shows in Task Manager,
+//! the Open with list and the Default apps picker. If the Windows resource compiler is not available,
+//! the build continues without the icon or metadata.
 
 #[cfg(windows)]
 fn embed_icon() {
     let mut res = winres::WindowsResource::new();
-    res.set_icon("assets/icon.ico");
+    res.set_icon("assets/icon.ico")
+        .set("ProductName", "Parquet Viewer")
+        .set("FileDescription", "Fast viewer and search tool for large Parquet files")
+        .set("LegalCopyright", "Copyright © 2026 mathias-ted (MIT license)")
+        .set("OriginalFilename", "parquet-viewer.exe")
+        .set("InternalName", "parquet-viewer");
+    // FileVersion and ProductVersion come from package.version in Cargo.toml.
     if let Err(e) = res.compile() {
-        println!("cargo:warning=could not embed the exe icon ({e}); the program still works");
+        println!("cargo:warning=could not embed the exe icon and metadata ({e}); the program still works");
     }
 }
 
@@ -15,5 +22,6 @@ fn embed_icon() {}
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-changed=Cargo.toml");
     embed_icon();
 }

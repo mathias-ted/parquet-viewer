@@ -140,14 +140,15 @@ pub(crate) fn start_scan(t: &Arc<Table>, cols: Vec<usize>, q: String, equals: bo
     let dm = dict_meta(&t, &cols).unwrap_or_else(|| t.files.iter().map(|f| f.arm.clone()).collect());
     let (dec, mat) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
     let (d2, m2) = (dec.clone(), mat.clone());
+    let key = query_key(&q);
     std::thread::spawn(move || {
         let n = t.num_rgs();
         (0..n).into_par_iter().for_each_with(tx.clone(), |tx, g| {
             if c2.load(Relaxed) { return; }
             // trigram index: drop columns whose fragments rule out the query in this row group
             let rg_cols: Vec<usize> = match &idx {
-                Some(ix) if !equals && q.is_ascii() && q.len() >= 3 => cols.iter().copied()
-                    .filter(|&c| ix.cols.iter().position(|&x| x == c).map_or(true, |ci| may_contain(ix.slice(g, ci), q.as_bytes()))).collect(),
+                Some(ix) if !equals && key.len() >= 3 => cols.iter().copied()
+                    .filter(|&c| ix.cols.iter().position(|&x| x == c).map_or(true, |ci| may_contain(ix.slice(g, ci), &key))).collect(),
                 _ => cols.clone(),
             };
             if rg_cols.is_empty() || range.map_or(false, |r| t.flat && range_prunable(&t, g, cols[0], &r)) || (equals && t.flat && cols.iter().all(|&c| prunable(&t, g, c, &q) || bloom_absent(&t, g, c, &q))) { k2.fetch_add(1, Relaxed); return; }

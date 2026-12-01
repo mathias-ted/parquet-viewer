@@ -1,10 +1,14 @@
-# Parquet Viewer 0.1.3
+# Parquet Viewer 0.1.4
 
 A fast desktop viewer and search tool for very large Parquet files, or whole folders of them.
 
-## What's new since 0.1.2
+## What's new since 0.1.3
 
-- **A much smaller download.** The program is 68 MB instead of 112 MB, with the same features and the same Parquet, Arrow and SQL libraries. Nothing was removed from what the program can do: the build no longer carries duplicated data tables, and it leaves out a decompression path for CSV and JSON that this program never reads.
+- **Non-ASCII text looks right.** Chinese, Japanese and Korean now draw with the fonts Windows already has, and Vietnamese and other Latin Extended letters use Segoe UI as a fallback, so `ế` and `ấ` are no longer boxes. Arabic, Hebrew and Thai still need a shaping engine.
+- **CSV that Excel reads correctly.** CSV exports start with a UTF-8 byte-order mark by default, so Excel opens Chinese and other non-ASCII text without mojibake. The Export window has a checkbox to turn it off for tools that do not expect a BOM.
+- **Searches in other scripts can use the text index.** Chinese and other caseless text is filtered through the trigram index instead of always scanning every row group. Case-folded scripts such as Vietnamese stay on the safe path, so no match is skipped.
+- **Keyboard shortcuts and cell copy.** Ctrl+O opens a file, Ctrl+Shift+O opens a folder, Ctrl+F focuses the search box, Ctrl+E opens Export, and Escape closes the open panel. Click a cell and press Ctrl+C to copy its value, or Ctrl+Shift+C to copy it with its column name. Right-click offers both.
+- **Windows shows the right program name.** Task Manager, the Open with list and the Default apps picker now read "Parquet Viewer", with a file description, copyright and version instead of `parquet-viewer`.
 
 ## Download
 

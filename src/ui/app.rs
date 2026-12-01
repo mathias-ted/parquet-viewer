@@ -5,6 +5,7 @@ use super::widgets;
 
 const ROW_H: f32 = 24.0; // table row height; the scroll maths in the side panel uses it too
 const HEAD_H: f32 = 38.0; // header: column name over its type
+const SEARCH_ID: &str = "pqv-search"; // stable id so Ctrl+F can focus the search box
 
 #[derive(Default)]
 struct App {
@@ -48,7 +49,10 @@ struct App {
     job: Option<Arc<Job>>, // the one running background task (index build, sort, export)
     exp_open: bool,
     exp_fmt: ExportFmt,
+    exp_bom: bool, // write a UTF-8 BOM in CSV exports, so Excel reads non-ASCII correctly
     exp_sel: Vec<bool>,
+    sel_cell: Option<(String, String)>, // selected table cell: (column, value), copied by Ctrl+C
+
     sort_state: Option<(usize, bool)>, // (column, descending) of the active header sort
     base: Option<Arc<Vec<u64>>>,       // search results being sorted (None = whole data)
     hidden: Vec<bool>, // columns hidden from the table view (still searched and exportable)
@@ -63,6 +67,12 @@ impl App {
             Ok(t) => { self.t = Some(Arc::new(t)); self.opened_ms = t0.elapsed().as_secs_f64() * 1e3; self.err.clear(); self.col = None; self.hidden.clear(); self.schema_info = None; self.sort_state = None; if let Some(j) = self.job.take() { j.cancel.store(true, Relaxed); } self.rerun_search = false; self.ibuild = None; self.exact.clear(); self.ebuild = None; self.sql_dir = None; self.idx = self.t.as_deref().and_then(load_idx).map(Arc::new); self.clear(); }
             Err(e) => self.err = open_error_text(&e.to_string()),
         }
+    }
+    fn pick_file(&mut self) {
+        if let Some(p) = rfd::FileDialog::new().add_filter("parquet", &["parquet", "pq"]).pick_file() { self.open_path(p); }
+    }
+    fn pick_folder(&mut self) {
+        if let Some(p) = rfd::FileDialog::new().pick_folder() { self.open_path(p); }
     }
     /// Reserve the single background-task slot. None (with a note) if a task is already running.
     fn start_job(&mut self, label: &str, total: usize, ctx: &egui::Context) -> Option<Arc<Job>> {
@@ -161,6 +171,7 @@ impl App {
         if self.sql_view.is_none() && self.t.is_none() { self.note = "Open a file first".into(); return; }
         if self.job.is_some() { self.note = "A task is already running: wait for it or press Cancel".into(); return; }
         let fmt = self.exp_fmt;
+        let bom = fmt == ExportFmt::Csv && self.exp_bom;
         let Some(path) = rfd::FileDialog::new().add_filter(fmt.ext(), &[fmt.ext()]).set_file_name(format!("export.{}", fmt.ext())).save_file() else { return };
         // A result cut at 100,000 rows: run the query again and stream every row to the file.
         if self.sql_view.as_ref().map_or(false, |r| r.truncated) && self.sql_ran.is_some() {
@@ -170,7 +181,7 @@ impl App {
             let (tx, rx) = channel();
             let (j2, c2) = (job.clone(), ctx.clone());
             let started = std::thread::Builder::new().name("sql-export".into()).stack_size(64 * 1024 * 1024).spawn(move || {
-                let _ = tx.send(export_sql_stream(src, q, &path, fmt, &cols, &j2));
+                let _ = tx.send(export_sql_stream(src, q, &path, fmt, &cols, &j2, bom));
                 c2.request_repaint();
             });
             if started.is_err() { self.finish_job(&job); self.note = "could not start the export".into(); return; }
@@ -178,7 +189,7 @@ impl App {
             return;
         }
         if let Some(r) = &self.sql_view {
-            let m = match export_sql(r, &path, fmt, &cols) { Ok(n) => format!("exported {n} rows to {}", path.display()), Err(e) => format!("export failed: {e}") };
+            let m = match export_sql(r, &path, fmt, &cols, bom) { Ok(n) => format!("exported {n} rows to {}", path.display()), Err(e) => format!("export failed: {e}") };
             self.sql_msg = m.clone();
             self.note = m;
             return;
@@ -190,7 +201,7 @@ impl App {
         let (tx, rx) = channel();
         let (j2, c2) = (job.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let r = match &ids { Some(ids) => export_ids(&t, ids, &path, fmt, &cols, &j2), None => export_all(&t, &path, fmt, &cols, &j2) };
+            let r = match &ids { Some(ids) => export_ids(&t, ids, &path, fmt, &cols, &j2, bom), None => export_all(&t, &path, fmt, &cols, &j2, bom) };
             let _ = tx.send(r.map_err(|e| e.to_string()));
             c2.request_repaint();
         });
@@ -367,6 +378,25 @@ impl eframe::App for App {
         });
         let dy = if over_table { dy } else { 0.0 };
         let kb_free = !ctx.wants_keyboard_input() && !ctx.memory(|m| m.any_popup_open());
+        // Shortcuts: file/open/export work anywhere; cell copy only when no text box is being edited.
+        let (ctrl, shift) = ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command, i.modifiers.shift));
+        if ctrl && ctx.input(|i| i.key_pressed(egui::Key::O)) { if shift { self.pick_folder(); } else { self.pick_file(); } }
+        if ctrl && ctx.input(|i| i.key_pressed(egui::Key::F)) { ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID))); }
+        if ctrl && ctx.input(|i| i.key_pressed(egui::Key::E)) { self.exp_open = !self.exp_open; }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.exp_open { self.exp_open = false; }
+            else if self.cols_open { self.cols_open = false; }
+            else if self.schema_open { self.schema_open = false; }
+            else if self.assoc_open { self.assoc_open = false; }
+            else if self.sql_open { self.sql_open = false; }
+            else { self.sel_cell = None; }
+        }
+        if ctrl && kb_free && ctx.input(|i| i.key_pressed(egui::Key::C)) {
+            if let Some((col, value)) = self.sel_cell.clone() {
+                let text = if shift { format!("{col}: {value}") } else { value };
+                ctx.output_mut(|o| o.copied_text = text);
+            }
+        }
         let pg = if kb_free { pg } else { 0 };
         let (up, down, left, right, home, end, shift) = ctx.input(|i| (
             i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowLeft),
@@ -396,18 +426,14 @@ impl eframe::App for App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("Export…").color(ON_ACCENT)).fill(ACCENT)).on_hover_text("Write the current results, or the whole file, as CSV, TXT or JSON").clicked() { self.exp_open = !self.exp_open; }
+                    if ui.add(egui::Button::new(egui::RichText::new("Export…").color(ON_ACCENT)).fill(ACCENT)).on_hover_text("Write the current results, or the whole file, as CSV, TXT or JSON (Ctrl+E)").clicked() { self.exp_open = !self.exp_open; }
                     if ui.button("SQL").on_hover_text("Query the open file or folder with SQL").clicked() {
                         self.sql_open = !self.sql_open;
                         if self.sql_text.is_empty() { self.sql_text = "SELECT * FROM data LIMIT 1000".into(); }
                     }
                     if ui.button("Schema").on_hover_text("Show columns, types, compression and value ranges").clicked() { self.schema_open = !self.schema_open; }
-                    if ui.button("Open folder…").on_hover_text("Open every Parquet file in a folder, including subfolders, as one table").clicked() {
-                        if let Some(p) = rfd::FileDialog::new().pick_folder() { self.open_path(p); } // every .parquet/.pq inside, as one table
-                    }
-                    if ui.button("Open…").on_hover_text("Open a Parquet file").clicked() {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("parquet", &["parquet", "pq"]).pick_file() { self.open_path(p); }
-                    }
+                    if ui.button("Open folder…").on_hover_text("Open every Parquet file in a folder, including subfolders, as one table (Ctrl+Shift+O)").clicked() { self.pick_folder(); }
+                    if ui.button("Open…").on_hover_text("Open a Parquet file (Ctrl+O)").clicked() { self.pick_file(); }
                     if ui.button("Default app…").on_hover_text("Add Parquet Viewer to the Open with list and open the Windows default apps settings").clicked() { self.assoc_open = !self.assoc_open; }
                 });
             });
@@ -417,7 +443,7 @@ impl eframe::App for App {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         let hint = match self.col { Some(c) => format!("Search {}", t.names[c]), None => "Search all columns".to_string() };
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.q).hint_text(hint).desired_width(240.0)).on_hover_text("Text to search for. Press Enter to run the search.");
+                        let r = ui.add(egui::TextEdit::singleline(&mut self.q).id(egui::Id::new(SEARCH_ID)).hint_text(hint).desired_width(240.0)).on_hover_text("Text to search for. Press Enter to run the search. Ctrl+F focuses this box.");
                         egui::ComboBox::from_id_salt("col")
                             .selected_text(self.col.map(|c| t.names[c].clone()).unwrap_or("All columns".into()))
                             .show_ui(ui, |ui| {
@@ -569,6 +595,10 @@ impl eframe::App for App {
                     ui.selectable_value(&mut self.exp_fmt, ExportFmt::Txt, "TXT, colon separated").on_hover_text("Values separated by colons. A value that contains a colon is quoted.");
                     ui.selectable_value(&mut self.exp_fmt, ExportFmt::Json, "JSON").on_hover_text("A list of records, all values as text");
                 });
+                if self.exp_fmt == ExportFmt::Csv {
+                    ui.checkbox(&mut self.exp_bom, "UTF-8 BOM for Excel")
+                        .on_hover_text("Adds a byte-order mark so Excel reads Chinese and other non-ASCII text correctly. Turn it off for tools that do not expect a BOM.");
+                }
                 ui.add_space(8.0);
                 let sel = self.exp_sel.iter().filter(|&&x| x).count();
                 ui.horizontal(|ui| {
@@ -644,7 +674,7 @@ impl eframe::App for App {
                                 .body(|body| body.rows(20.0, si.cols.len(), |mut row| {
                                     let c = &si.cols[row.index()];
                                     for v in [&c.name, &c.arrow_type, &c.physical, &c.nullable, &c.compression, &c.encodings, &c.min, &c.max] {
-                                        row.col(|ui| { cell_label(ui, v); });
+                                        row.col(|ui| { ui.label(v.as_str()); });
                                     }
                                 }));
                         });
@@ -679,14 +709,22 @@ impl eframe::App for App {
             if let Some(res) = &self.sql_view {
                 let n = res.rows.len() as u64;
                 let (top, vn) = (self.top, self.vis.min(n));
+                let mut picked: Option<(String, String)> = None;
                 let out = egui::ScrollArea::horizontal().auto_shrink([false, false]).horizontal_scroll_offset(self.hx).show(ui, |ui| {
                 TableBuilder::new(ui).striped(true).resizable(true).vscroll(false)
                     .columns(Column::initial(140.0).at_least(40.0).clip(true), res.cols.len().max(1))
                     .header(HEAD_H, |mut h| { for c in &res.cols { h.col(|ui| { ui.strong(c); }); } })
                     .body(|body| body.rows(ROW_H, vn as usize, |mut row| {
-                        if let Some(r) = res.rows.get((top + row.index() as u64) as usize) { for c in r { row.col(|ui| { cell_label(ui, c); }); } }
+                        if let Some(r) = res.rows.get((top + row.index() as u64) as usize) {
+                            for (ci, c) in r.iter().enumerate() {
+                                let col = res.cols.get(ci).map(String::as_str).unwrap_or("");
+                                let selected = self.sel_cell.as_ref().map_or(false, |(n, v)| n == col && v == c);
+                                row.col(|ui| { if cell_label(ui, c, col, selected) { picked = Some((col.to_string(), c.clone())); } });
+                            }
+                        }
                     }));
                 });
+                if let Some(p) = picked { self.sel_cell = Some(p); }
                 self.hx = out.state.offset.x;
                 return;
             }
@@ -702,12 +740,8 @@ impl eframe::App for App {
                             ui.label(egui::RichText::new("Drop it on this window, or choose it below. A folder opens as one table when every file has the same columns.").color(MUTED));
                             ui.add_space(14.0);
                             ui.allocate_ui_with_layout(egui::vec2(w, 32.0), egui::Layout::left_to_right(egui::Align::Center).with_main_align(egui::Align::Center), |ui| {
-                                if ui.add(egui::Button::new(egui::RichText::new("Open file").color(ON_ACCENT)).fill(ACCENT)).on_hover_text("Open a Parquet file").clicked() {
-                                    if let Some(p) = rfd::FileDialog::new().add_filter("parquet", &["parquet", "pq"]).pick_file() { self.open_path(p); }
-                                }
-                                if ui.button("Open folder").on_hover_text("Open every Parquet file in a folder, including subfolders, as one table").clicked() {
-                                    if let Some(p) = rfd::FileDialog::new().pick_folder() { self.open_path(p); }
-                                }
+                                if ui.add(egui::Button::new(egui::RichText::new("Open file").color(ON_ACCENT)).fill(ACCENT)).on_hover_text("Open a Parquet file (Ctrl+O)").clicked() { self.pick_file(); }
+                                if ui.button("Open folder").on_hover_text("Open every Parquet file in a folder, including subfolders, as one table (Ctrl+Shift+O)").clicked() { self.pick_folder(); }
                             });
                         });
                     });
@@ -721,6 +755,7 @@ impl eframe::App for App {
             let (cache, view) = (&self.cache, &self.view);
             let ss = self.sort_state;
             let mut clicked: Option<usize> = None;
+            let mut clicked_cell: Option<(String, String)> = None;
             let hidden = self.hidden.clone();
             let nvis = hidden.iter().filter(|&&h| !h).count();
             if nvis == 0 { ui.label(egui::RichText::new("All columns are hidden. Use Columns to show some.").color(MUTED)); return; }
@@ -751,7 +786,9 @@ impl eframe::App for App {
                     match cache.get(&key).and_then(|b| b.get((local % BLOCK) as usize)) {
                         Some(r) => for (ci, c) in r.iter().enumerate() {
                             if hidden.get(ci).copied().unwrap_or(false) { continue; }
-                            row.col(|ui| { cell_label(ui, c); });
+                            let name = &t.names[ci];
+                            let selected = self.sel_cell.as_ref().map_or(false, |(n, v)| n == name && v == c);
+                            row.col(|ui| { if cell_label(ui, c, name, selected) { clicked_cell = Some((name.clone(), c.clone())); } });
                         },
                         None => { need.push(key); for _ in 0..nvis { row.col(|ui| { ui.weak("…"); }); } }
                     }
@@ -766,6 +803,7 @@ impl eframe::App for App {
                 Some((g, l / BLOCK))
             }).collect();
             for k in ahead { self.request(k, ctx, 3); }
+            if let Some(p) = clicked_cell { self.sel_cell = Some(p); }
             if let Some(ci) = clicked {
                 self.col = Some(ci);
                 let desc = matches!(self.sort_state, Some((c, false)) if c == ci);
@@ -776,7 +814,7 @@ impl eframe::App for App {
 }
 
 pub(crate) fn run() -> eframe::Result {
-    let mut app = App::default();
+    let mut app = App { exp_bom: true, ..App::default() }; // Excel-friendly CSV by default
     if let Some(p) = std::env::args().nth(1) { app.open_path(p.into()); }
     let icon = egui::IconData { rgba: include_bytes!("../../assets/icon_128.rgba").to_vec(), width: 128, height: 128 };
     let options = eframe::NativeOptions {
@@ -789,15 +827,22 @@ pub(crate) fn run() -> eframe::Result {
     }))
 }
 
-/// A table cell: right-click -> Copy.
-fn cell_label(ui: &mut egui::Ui, text: &str) {
+/// A table cell: click to select (Ctrl+C copies), right-click for both copy styles.
+/// Returns true on the frame the cell is clicked.
+fn cell_label(ui: &mut egui::Ui, text: &str, col: &str, selected: bool) -> bool {
     let r = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+    let r = if selected { r.highlight() } else { r };
     r.context_menu(|ui| {
-        if ui.button("Copy").clicked() {
+        if ui.button("Copy value").clicked() {
             ui.output_mut(|o| o.copied_text = text.to_string());
             ui.close_menu();
         }
+        if ui.button("Copy with column name").clicked() {
+            ui.output_mut(|o| o.copied_text = format!("{col}: {text}"));
+            ui.close_menu();
+        }
     });
+    r.clicked()
 }
 
 /// 1234567 -> "1,234,567".
