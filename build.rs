@@ -7,7 +7,10 @@ fn embed_icon() {
     let mut res = winres::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set("ProductName", "Parquet Viewer")
-        .set("FileDescription", "Fast viewer and search tool for large Parquet files")
+        // Task Manager and the Open with / Default apps pickers show FileDescription as the
+        // app's name, so it has to stay short. The tagline lives in Comments instead.
+        .set("FileDescription", "Parquet Viewer")
+        .set("Comments", "Fast viewer and search tool for large Parquet files")
         .set("LegalCopyright", "Copyright © 2026 mathias-ted (MIT license)")
         .set("OriginalFilename", "parquet-viewer.exe")
         .set("InternalName", "parquet-viewer");
