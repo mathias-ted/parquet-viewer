@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest something the viewer should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or missing today
+      description: The task you were trying to do and where the program got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like it to do
+      placeholder: A rough idea is enough. A screenshot or mock-up helps.
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you tried
+      description: Existing features or other tools that get close, and why they are not enough.
+    validations:
+      required: false
